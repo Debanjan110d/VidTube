@@ -4,8 +4,8 @@ import { Subscription } from "../models/subscriptions.models.js"
 import { Like } from "../models/like.models.js"
 import { Comment } from "../models/comment.models.js"
 import { Playlist } from "../models/playlist.models.js"
-import { ApiError } from "../utils/ApiError.js"
-import { ApiResponse } from "../utils/ApiResponse.js"
+import { ApiError } from "../utils/apiError.js"
+import { ApiResponse } from "../utils/apiResponse.js"
 import { asyncHandler } from "../utils/asyncHandler.js"
 
 const getChannelStats = asyncHandler(async (req, res) => {

@@ -23,7 +23,10 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node src/index.js",
-    "dev": "nodemon src/index.js"
+    "dev:backend": "nodemon src/index.js",
+    "dev:frontend": "npm run dev --prefix frontend-react",
+    "dev": "concurrently -k -n BACKEND,FRONTEND -c yellow,cyan \"npm:dev:backend\" \"npm:dev:frontend\"",
+    "purge:videos": "node scripts/purge-videos.js --force"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
@@ -39,6 +42,7 @@
   },
   "devDependencies": {
     "nodemon": "^3.1.10",
-    "prettier": "^3.6.2"
+    "prettier": "^3.6.2",
+    "concurrently": "^8.2.2"
   }
 }

@@ -1,8 +1,8 @@
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { ApiError } from "../utils/ApiError.js";
+import { ApiError } from "../utils/apiError.js";
 import { User } from "../models/user.models.js";
 import { upload_cloudinary } from "../utils/cloudinary.js";
-import { ApiResponse } from "../utils/ApiResponse.js"
+import { ApiResponse } from "../utils/apiResponse.js"
 import jwt from "jsonwebtoken";
 
 
@@ -45,7 +45,7 @@ const registerUser = asyncHandler(async (req, res) => {
     }
 
     const avatar_local_path = req.files?.avatar?.[0]?.path
-    const cover_local_path = req.files?.coverImage[0]?.path
+    const cover_local_path = req.files?.coverImage?.[0]?.path
 
     if (!avatar_local_path) {
         throw new ApiError(400, "Avatar is required")
@@ -70,31 +70,33 @@ const registerUser = asyncHandler(async (req, res) => {
         coverImage: coverImage?.secure_url || "",
         // watchHistory: []
     })
-    const created_user = await User.findById(user._id).select("-password -refreshToken ")
+    const created_user = await User.findById(user._id).select("-password -refreshToken")
     if (!created_user) {
         throw new Error("Something went wrong, Created user not found in database", "500");
     }
-    res
+    // Auto-login new user: generate tokens
+    const { accessToken, refreshToken } = await generateAccessToken_And_RefreshToken(created_user._id);
+    const cookieOptions = {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+        expires: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
+    };
+    return res
         .status(201)
-        .json(new ApiResponse(201, "User created successfully", created_user))
+        .cookie("refreshToken", refreshToken, cookieOptions)
+        .cookie("accessToken", accessToken, cookieOptions)
+        .json(new ApiResponse(201, { user: created_user, accessToken, refreshToken }, "User created successfully"))
 
 })
 
 const logoutUser = asyncHandler(async (req, res) => {
 
     await User.findByIdAndUpdate(
-        //Need to come back here after middleware video 
-        await User.findByIdAndUpdate(
-            req.user._id,
-            {
-                set: {
-                    refreshToken: null
-                }
-            },
-            { new: true }
-
-        )
-    )
+        req.user._id,
+        { $set: { refreshToken: null } },
+        { new: true }
+    );
     const options = {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
@@ -138,23 +140,17 @@ const loginUser = asyncHandler(async (req, res) => {
     if (!loggedInUser) {
         throw new Error("Something went wrong, Logged in user not found in database", "500");
     }
-    res.status(200).json(new ApiResponse(200, "Login successful", { accessToken, refreshToken }))
-
     const options = {
         httpOnly: true,
         expires: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
-        secure: process.env.NODE_ENV === "production",// If this is production then secure should be true other than that false
-        sameSite: "none"
+        secure: process.env.NODE_ENV === "production",
+        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax"
     }
-    res.cookie("refreshToken", refreshToken, options)
-
-
-
     return res
         .status(200)
         .cookie("refreshToken", refreshToken, options)
         .cookie("accessToken", accessToken, options)
-        .json(new ApiResponse(200, "Login successful", { loggedInUser, accessToken, refreshToken }))
+        .json(new ApiResponse(200, { user: loggedInUser, accessToken, refreshToken }, "Login successful"))
 }
 )
 
@@ -180,19 +176,15 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
         const options = {
             httpOnly: true,
             expires: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
-            secure: process.env.NODE_ENV === "production",// If this is production then secure should be true other than that false
+            secure: process.env.NODE_ENV === "production",
+            sameSite: process.env.NODE_ENV === "production" ? "none" : "lax"
         }
         const { accessToken, refreshToken: newRefreshToken } = await generateAccessToken_And_RefreshToken(user._id)
         return res
             .status(200)
             .cookie("refreshToken", newRefreshToken, options)
             .cookie("accessToken", accessToken, options)
-            .json(
-                new ApiResponse(
-                    200, "Login successful",
-                    { accessToken, refreshToken: newRefreshToken }
-                )
-            )
+            .json(new ApiResponse(200, { accessToken, refreshToken: newRefreshToken }, "Login successful"))
 
     } catch (error) {
         throw new ApiError(401, "Something went wrong while refreshing the access token");
@@ -213,80 +205,66 @@ const changeCurrentUserPassword = asyncHandler(async (req, res) => {
 
     user.password = newPassword
     await user.save({ validateBeforeSave: false })
-    return res.status(200).json(new ApiResponse(200, "Password changed successfully"))
+    return res.status(200).json(new ApiResponse(200, null, "Password changed successfully"))
 })
 
 const getCurrentUser = asyncHandler(async (req, res) => {
 
-    res.status(200).json(new ApiResponse(200, "User found successfully", req.user, "Current User Details Fetched Successfully"))
+    return res.status(200).json(new ApiResponse(200, req.user, "Current User Details Fetched Successfully"))
 })
 
 const updateAccountdetails = asyncHandler(async (req, res) => {
     const { fullname, email } = req.body
-    if (!fullname || !email) {
-        throw new ApiError(" 400", "Fullname and email are required");
+    if (!fullname?.trim() || !email?.trim()) {
+        throw new ApiError(400, "Fullname and email are required");
     }
-    User.findByIdAndUpdate(req.user?._id,
-        {
-            $set: {// $set → MongoDB operator to update specific fields without replacing the whole document.
-                fullname,
-                email
-            }
-
-        },
+    const user = await User.findByIdAndUpdate(
+        req.user?._id,
+        { $set: { fullname: fullname.trim(), email: email.trim() } },
         { new: true }
-    ).select("-password -refreshToken")//So, "-password -refreshToken" means: "Get me the document(s), but make sure to remove the password field and the refreshToken field before you send them back."
-
-    res
+    ).select("-password -refreshToken")
+    return res
         .status(200)
         .json(new ApiResponse(200, user, "Account details updated successfully"))
 })
 
 const updateUserAvatar = asyncHandler(async (req, res) => {
-    const avatar_local_path = req.file?.path
+    const avatar_local_path = req.file?.path;
     if (!avatar_local_path) {
-        throw new ApiError(400, "Avatar is required")
+        throw new ApiError(400, "Avatar is required");
     }
-    const avatar = await uploadOnCloudinary(avatar_local_path)
-    if (!avatar.url) {
+    const avatar = await upload_cloudinary(avatar_local_path);
+    if (!avatar?.secure_url) {
         throw new ApiError(400, "Avatar upload failed");
     }
-    await User.findByIdAndUpdate(
+    const user = await User.findByIdAndUpdate(
         req.user?._id,
-        {
-            $set: {// set is a command to update specific fields without replacing the whole document in mongodb
-                avatar: avatar.url
-            }
-        }, { new: true }).select("-password -refreshToken")
-
-    res
+        { $set: { avatar: avatar.secure_url } },
+        { new: true }
+    ).select("-password -refreshToken");
+    return res
         .status(200)
-        .json(new ApiResponse(200, user, "Avatar updated successfully"))
-})
+        .json(new ApiResponse(200, user, "Avatar updated successfully"));
+});
 
 const updateUserCoverImage = asyncHandler(async (req, res) => {
-    const coverImage_local_path = req.file?.path
+    const coverImage_local_path = req.file?.path;
     if (!coverImage_local_path) {
-        throw new ApiError(400, "Cover image is required")
+        throw new ApiError(400, "Cover image is required");
     }
-    const coverImage = await uploadOnCloudinary(coverImage_local_path)
-    if (!coverImage.url) {
+    const coverImage = await upload_cloudinary(coverImage_local_path);
+    if (!coverImage?.secure_url) {
         throw new ApiError(400, "Cover image upload failed");
     }
-    await User.findByIdAndUpdate(
+    const user = await User.findByIdAndUpdate(
         req.user?._id,
-        {
-            $set: {// set is a command to update specific fields without replacing the whole document in mongodb
-                coverImage: coverImage.url
-            }
-        }, { new: true }).select("-password -refreshToken")
-
-    res
+        { $set: { coverImage: coverImage.secure_url } },
+        { new: true }
+    ).select("-password -refreshToken");
+    return res
         .status(200)
-        .json(new ApiResponse(200, user, "Cover image updated successfully"))
-
-
-})
+        .json(new ApiResponse(200, user, "Cover image updated successfully"));
+});
 
 
 const getUserChannelProfile = asyncHandler(async (req, res) => {
@@ -359,11 +337,7 @@ const getUserChannelProfile = asyncHandler(async (req, res) => {
     }
     return res
         .status(200)
-        .json(new ApiResponse(
-            200,
-            channel[0],// for that poor frontend guy
-            "Channel profile fteched sucessfully"
-        ))
+        .json(new ApiResponse(200, channel[0], "Channel profile fteched sucessfully"))
 
 })
 
@@ -416,11 +390,7 @@ const getWatchHistory = asyncHandler(async (req, res) => {
     }
     return res
         .status(200)
-        .json(new ApiResponse(
-            200,
-            user[0]?.watchHistory,// for that poor frontend guy
-            "Watch History fteched sucessfully"
-        ))
+        .json(new ApiResponse(200, user[0]?.watchHistory, "Watch History fteched sucessfully"))
 
 
 })

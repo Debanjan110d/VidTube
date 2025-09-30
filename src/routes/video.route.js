@@ -6,7 +6,9 @@ import {
     getVideoById,
     updateVideo,
     deleteVideo,
-    togglePublishStatus
+    togglePublishStatus,
+    publishVideo,
+    purgeAllVideos
 } from "../controllers/video.controller.js";
 import { verifyJWT } from "../middlewares/auth.middleware.js";
 
@@ -39,5 +41,9 @@ videoRouter
     .delete(deleteVideo);
 
 videoRouter.route("/toggle/publish/:videoId").patch(togglePublishStatus);
+videoRouter.route("/publish/:videoId").patch(publishVideo);
+
+// Dangerous maintenance endpoint - call only if ALLOW_DANGEROUS_ACTIONS=true
+videoRouter.route("/purge/all").delete(purgeAllVideos);
 
 export default videoRouter;

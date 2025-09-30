@@ -1,17 +1,22 @@
 import mongoose, { isValidObjectId } from "mongoose"
 import { Video } from "../models/video.model.js"
-import { User } from "../models/user.model.js"
-import { ApiError } from "../utils/ApiError.js"
-import { ApiResponse } from "../utils/ApiResponse.js"
+import { Like } from "../models/like.models.js"
+import { User } from "../models/user.models.js"
+import { ApiError } from "../utils/apiError.js"
+import { ApiResponse } from "../utils/apiResponse.js"
 import { asyncHandler } from "../utils/asyncHandler.js"
 import { upload_cloudinary, delete_from_cloudinary } from "../utils/cloudinary.js"
 
 const getAllVideos = asyncHandler(async (req, res) => {
-    const { page = 1, limit = 10, query, sortBy = "createdAt", sortType = "desc", userId } = req.query
+    const { page = 1, limit = 10, query, sortBy = "createdAt", sortType = "desc", userId, includeUnpublished } = req.query
     //TODO: get all videos based on query, sort, pagination
 
     // Build match conditions - simple and clean
-    const matchConditions = { isPublished: true }; // Only show published videos to everyone
+    const matchConditions = { isPublished: true };
+    // Allow owner to request their drafts by passing includeUnpublished=true & userId=ownerId
+    if (includeUnpublished === 'true' && userId && req.user && req.user._id?.toString() === userId) {
+        delete matchConditions.isPublished; // remove filter so owner sees all
+    }
 
     // Add search query if provided (for search functionality)
     if (query) {
@@ -24,9 +29,10 @@ const getAllVideos = asyncHandler(async (req, res) => {
     // Add userId filter ONLY if someone specifically wants to see a user's channel
     if (userId) {
         if (!isValidObjectId(userId)) {
-            throw new ApiError(400, "Invalid user ID");
+            console.warn('[getAllVideos] Ignoring invalid userId param:', userId);
+        } else {
+            matchConditions.owner = mongoose.Types.ObjectId(userId);
         }
-        matchConditions.owner = mongoose.Types.ObjectId(userId);
     }
 
     // Build sort object - default random-ish (by creation time)
@@ -42,7 +48,7 @@ const getAllVideos = asyncHandler(async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
     // Get videos with owner details
-    const videos = await Video.aggregate([
+    const aggregationPipeline = [
         {
             $match: matchConditions
         },
@@ -80,32 +86,48 @@ const getAllVideos = asyncHandler(async (req, res) => {
         },
         {
             $project: {
+                _id: 1,
                 title: 1,
                 description: 1,
                 "thumbnail.url": 1,
                 duration: 1,
                 views: 1,
                 createdAt: 1,
-                ownerDetails: 1
+                ownerDetails: 1,
+                isPublished: 1,
+                videoFile: 1
             }
         }
-    ]);
+    ];
+
+    console.log('[getAllVideos] matchConditions:', matchConditions, 'page:', page, 'limit:', limit, 'userId:', userId, 'includeUnpublished:', includeUnpublished);
+
+    let videos = await Video.aggregate(aggregationPipeline);
+
+    // Attach like counts to each video
+    const videoIds = videos.map(v => v._id);
+    if (videoIds.length) {
+        const likeCounts = await Like.aggregate([
+            { $match: { video: { $in: videoIds } } },
+            { $group: { _id: "$video", count: { $sum: 1 } } }
+        ]);
+        const likeMap = new Map(likeCounts.map(l => [l._id.toString(), l.count]));
+        videos = videos.map(v => ({ ...v, likes: likeMap.get(v._id.toString()) || 0 }));
+    }
+
+    console.log('[getAllVideos] returned videos:', videos.length);
 
     // Get total count
     const totalVideos = await Video.countDocuments(matchConditions);
 
     return res
         .status(200)
-        .json(new ApiResponse(
-            200,
-            {
-                videos,
-                totalVideos,
-                totalPages: Math.ceil(totalVideos / parseInt(limit)),
-                currentPage: parseInt(page)
-            },
-            "Videos fetched successfully"
-        ));
+        .json(new ApiResponse(200, {
+            videos,
+            totalVideos,
+            totalPages: Math.ceil(totalVideos / parseInt(limit)),
+            currentPage: parseInt(page)
+        }, "Videos fetched successfully"));
 })
 
 
@@ -146,6 +168,10 @@ const publishAVideo = asyncHandler(async (req, res) => {
     }
 
     // Create video document in database
+    // Previously we stored new videos as drafts (isPublished:false) which prevented them
+    // from showing up in public listings. Requirement: "everyone should be able to see it".
+    // So we now default to isPublished:true. If draft behavior is needed later we can accept
+    // a form field like `publish=false` to override.
     const video = await Video.create({
         title: title.trim(),
         description: description.trim(),
@@ -159,7 +185,7 @@ const publishAVideo = asyncHandler(async (req, res) => {
             public_id: thumbnail.public_id
         },
         owner: req.user._id,
-        isPublished: false // Draft by default
+        isPublished: true
     })
 
     const createdVideo = await Video.findById(video._id).populate("owner", "username avatar")
@@ -178,66 +204,104 @@ const getVideoById = asyncHandler(async (req, res) => {
 
     // Validate videoId
     if (!isValidObjectId(videoId)) {
+        console.warn('[getVideoById] Invalid ObjectId received:', videoId);
         throw new ApiError(400, "Invalid video ID")
     }
 
-    // Aggregate video with owner details and increment views
-    const video = await Video.aggregate([
-        {
-            $match: {
-                _id: mongoose.Types.ObjectId(videoId),
-                isPublished: true
-            }
-        },
-        {
-            $lookup: {
-                from: "users",
-                localField: "owner",
-                foreignField: "_id",
-                as: "ownerDetails",
-                pipeline: [
-                    {
-                        $project: {
-                            username: 1,
-                            "avatar.url": 1
+    // Aggregate video with owner details (allow even unpublished for now)
+    let video = [];
+    try {
+        const objectId = new mongoose.Types.ObjectId(videoId);
+        video = await Video.aggregate([
+            {
+                $match: {
+                    _id: objectId
+                }
+            },
+            {
+                $lookup: {
+                    from: "users",
+                    localField: "owner",
+                    foreignField: "_id",
+                    as: "ownerDetails",
+                    pipeline: [
+                        {
+                            $project: {
+                                username: 1,
+                                "avatar.url": 1
+                            }
                         }
+                    ]
+                }
+            },
+            {
+                $addFields: {
+                    ownerDetails: {
+                        $first: "$ownerDetails"
                     }
-                ]
-            }
-        },
-        {
-            $addFields: {
-                ownerDetails: {
-                    $first: "$ownerDetails"
                 }
             }
-        }
-    ])
-
-    if (!video?.length) {
-        throw new ApiError(404, "Video not found")
+        ])
+    } catch (e) {
+        console.warn('[getVideoById] Aggregate path failed, falling back. Reason:', e.message);
     }
 
-    // Increment views
-    await Video.findByIdAndUpdate(videoId, {
-        $inc: {
-            views: 1
-        }
-    })
+    let videoDoc = video?.[0];
+
+    if (!videoDoc) {
+        console.warn('[getVideoById] Aggregation returned no result, attempting direct findById for id=', videoId);
+        videoDoc = await Video.findById(videoId).lean();
+    }
+
+    if (!videoDoc) {
+        console.warn('[getVideoById] Video truly not found after fallback. id=', videoId);
+        throw new ApiError(404, "Video not found");
+    }
+
+    if (!videoDoc.isPublished) {
+        console.warn('[getVideoById] Warning: serving unpublished video id=', videoId);
+    }
+
+    // Increment views (safe fire & forget)
+    Video.findByIdAndUpdate(videoId, { $inc: { views: 1 } }).catch(err => console.warn('[getVideoById] view increment failed', err.message));
 
     // Add to user's watch history if logged in
     if (req.user) {
-        await User.findByIdAndUpdate(req.user._id, {
-            $addToSet: {
-                watchHistory: videoId
-            }
-        })
+        User.findByIdAndUpdate(req.user._id, { $addToSet: { watchHistory: videoId } })
+            .catch(err => console.warn('[getVideoById] watchHistory push failed', err.message));
     }
+
+    // Add like count for individual video view
+    const likeCount = await Like.countDocuments({ video: videoId });
+    videoDoc.likes = likeCount;
 
     return res
         .status(200)
-        .json(new ApiResponse(200, video[0], "Video details fetched successfully"))
+        .json(new ApiResponse(200, videoDoc, "Video details fetched successfully"))
 })
+
+// Dangerous maintenance route to purge all videos & related likes + cloud assets.
+// Must enable via env ALLOW_DANGEROUS_ACTIONS=true
+const purgeAllVideos = asyncHandler(async (req, res) => {
+    if (process.env.ALLOW_DANGEROUS_ACTIONS !== 'true') {
+        throw new ApiError(403, 'Dangerous operations disabled');
+    }
+
+    const videos = await Video.find({}, { videoFile: 1, thumbnail: 1 });
+    let deleted = 0;
+    for (const v of videos) {
+        try {
+            if (v.videoFile?.public_id) await delete_from_cloudinary(v.videoFile.public_id);
+            if (v.thumbnail?.public_id) await delete_from_cloudinary(v.thumbnail.public_id);
+            await Like.deleteMany({ video: v._id });
+            await Video.deleteOne({ _id: v._id });
+            deleted++;
+        } catch (err) {
+            console.warn('[purgeAllVideos] Failed for', v._id.toString(), err.message);
+        }
+    }
+    return res.status(200).json(new ApiResponse(200, { deleted }, 'All videos purged'));
+});
 
 const updateVideo = asyncHandler(async (req, res) => {
     const { videoId } = req.params
@@ -333,10 +397,7 @@ const deleteVideo = asyncHandler(async (req, res) => {
     await Video.findByIdAndDelete(videoId)
 
     // Remove from all users' watch history
-    await User.updateMany(
-        { watchHistory: videoId },
-        { $pull: { watchHistory: videoId } }
-    )
+    await User.updateMany({ watchHistory: videoId }, { $pull: { watchHistory: videoId } })
 
     return res
         .status(200)
@@ -375,11 +436,34 @@ const togglePublishStatus = asyncHandler(async (req, res) => {
         .json(new ApiResponse(200, updatedVideo, message))
 })
 
+// Explicit publish endpoint (idempotent) for future use
+const publishVideo = asyncHandler(async (req, res) => {
+    const { videoId } = req.params;
+    if (!isValidObjectId(videoId)) {
+        throw new ApiError(400, "Invalid video ID");
+    }
+    const video = await Video.findById(videoId);
+    if (!video) {
+        throw new ApiError(404, "Video not found");
+    }
+    if (video.owner.toString() !== req.user._id.toString()) {
+        throw new ApiError(403, "You can only publish your own videos");
+    }
+    if (video.isPublished) {
+        return res.status(200).json(new ApiResponse(200, video, "Already published"));
+    }
+    video.isPublished = true;
+    await video.save();
+    return res.status(200).json(new ApiResponse(200, video, "Video published"));
+});
+
 export {
     getAllVideos,
     publishAVideo,
     getVideoById,
     updateVideo,
     deleteVideo,
-    togglePublishStatus
+    togglePublishStatus,
+    publishVideo,
+    purgeAllVideos
 }

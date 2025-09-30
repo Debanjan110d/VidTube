@@ -39,14 +39,14 @@ const userSchema = new Schema(// Schema is a constructor function that is used t
 
 
         },
-        coverimage: {
+        coverImage: {
             type: String,
 
         }
         ,
         /* The `watch_history` field in the user schema is defining an array of objects where each object
         contains a reference to a `Video` document in the database. */
-        watch_history: [
+        watchHistory: [
             {
                 type: Schema.Types.ObjectId,
                 ref: "Video"
@@ -95,7 +95,7 @@ userSchema.pre("save", async function (next) {// Never use arrow function here  
 
 })
 
-userSchema.methods.comparePassword = async function (password) {
+userSchema.methods.isValidPassword = async function (password) {
     return await bcrypt.compare(password, this.password);
 }
 

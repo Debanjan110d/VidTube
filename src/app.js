@@ -4,22 +4,26 @@ import cookieParser from "cookie-parser";
 
 
 const app = express()
+// If behind a proxy (e.g., Vercel/Render) allow secure cookies over HTTPS
+app.set('trust proxy', 1);
 
 // CORS (Cross-Origin Resource Sharing) Middleware Configuration
 // This middleware controls which websites can make requests to our server from different domains
-app.use(
-    cors({
-        // Allow requests only from the domain specified in CORS_ORIGIN environment variable
-        // This prevents unauthorized websites from accessing our API
-        // Example: CORS_ORIGIN=http://localhost:3000 for development
-        origin: process.env.CORS_ORIGIN,//This is one isjust a variable thats value is set in the .env file
+const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000")
+    .split(/[,\s]+/)
+    .filter(Boolean);
 
-        // Allow cookies and authorization headers to be sent with cross-origin requests
-        // Essential for authentication - enables frontend to send auth tokens/cookies
-        // Note: When credentials=true, origin cannot be wildcard (*), must be specific domain
-        credentials: true
-    })
-)
+app.use(cors({
+    origin: function (origin, callback) {
+        // Allow non-browser tools (no origin) and matching origins
+        if (!origin || allowedOrigins.includes(origin)) {
+            return callback(null, true);
+        }
+        console.warn("Blocked by CORS origin:", origin);
+        return callback(new Error("Not allowed by CORS"));
+    },
+    credentials: true
+}));
 
 //common Middlewares
 
@@ -47,6 +51,15 @@ import { errorHandler } from "./middlewares/error.middleware.js";// This middlew
 
 app.use("/healthcheck", healthcheckRoute)
 
+
+// basic health route for root requests (e.g. browser hitting http://localhost:<port>)
+app.get("/", (req, res) => {
+    res.status(200).json({
+        success: true,
+        message: "VidTube API is running",
+        documentation: "https://github.com/Debanjan110d/https---github.com-Debanjan110d-VidTube"
+    });
+});
 
 //routes 
 

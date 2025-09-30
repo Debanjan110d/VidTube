@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { ApiError } from "../utils/ApiError.js";
+import { ApiError } from "../utils/apiError.js";
 
 const errorHandler = (err, req, res, next) => {
     let error = err;
@@ -12,7 +12,8 @@ const errorHandler = (err, req, res, next) => {
         success: false,
         message: error.message,
         errors: error.errors || [],
-        stack: error.stack,
+        data: null,
+        stack: process.env.NODE_ENV === 'production' ? undefined : error.stack,
     });
 };
 
