@@ -1,9 +1,21 @@
 # VidTube
 
-A YouTube-inspired video platform built with Node.js, Express, and MongoDB.  
+A modern YouTube‑inspired full‑stack video platform (Node.js + Express + MongoDB + Next.js).  
 **Developed by Debanjan Dutta**
 
-## 🚀 Quick Start
+---
+## � Documentation Index
+| Doc | Purpose |
+|-----|---------|
+| [README](./README.md) | Quick start, high‑level overview |
+| [DEVELOPER_GUIDE](./DEVELOPER_GUIDE.md) | In‑depth architecture, schemas, lifecycle details |
+| [TROUBLESHOOTING](./TROUBLESHOOTING.md) | Common errors & fixes |
+| [CHANGELOG](./CHANGELOG.md) | Versioned history of changes |
+| [LICENSE](./LICENSE) | Project license |
+
+> Need more internal detail? Start with the **Developer Guide**, then consult the **Changelog** for recent evolution.
+
+## �🚀 Quick Start
 
 1. **Clone the repository**
    ```bash
@@ -18,124 +30,119 @@ A YouTube-inspired video platform built with Node.js, Express, and MongoDB.
 
 3. **Set up environment variables**
    - Copy `src/.env.sample` to `src/.env`
-   - Configure your MongoDB connection and other settings
+   - Configure MongoDB, Cloudinary & JWT secrets (see below)
 
 4. **Start the development server**
    ```bash
    npm run dev
    ```
 
-The server will start on `http://localhost:8000`
+Backend API starts on `http://localhost:8000` and Next.js frontend on `http://localhost:3000` when using `npm run dev`.
 
 ## 📋 Environment Setup
 
-Make sure to configure these environment variables in `src/.env`:
+Create / edit `src/.env`:
 
 ```env
 PORT=8000
-CORS_ORIGIN=http://localhost:3000
 MONGO_URI=mongodb+srv://username:password@cluster.mongodb.net
+CORS_ORIGIN=http://localhost:3000
+
+# Cloudinary
+CLOUDINARY_CLOUD_NAME=your_cloud_name
+CLOUDINARY_API_KEY=your_key
+CLOUDINARY_API_SECRET=your_secret
+
+# Auth (generate long random strings)
+ACCESS_TOKEN_SECRET=replace_with_long_access_secret
+REFRESH_TOKEN_SECRET=replace_with_long_refresh_secret
+
+# Safety flag for destructive ops (keep false unless purging locally)
+ALLOW_DANGEROUS_ACTIONS=false
 ```
 
+Optional: set `ALLOW_DANGEROUS_ACTIONS=true` only when running purge scripts (see Maintenance section).
+
 ## 🛠️ Troubleshooting
-
-**Having issues getting started?** Check our comprehensive troubleshooting guide:
-
-👉 **[TROUBLESHOOTING.md](./TROUBLESHOOTING.md)** 
-
-Common issues covered:
-- MongoDB connection problems
-- Environment configuration errors
-- Server startup failures
-- CORS configuration issues
+Head over to **[TROUBLESHOOTING.md](./TROUBLESHOOTING.md)** for: MongoDB connectivity, env loading, CORS, JWT problems, and more.
 
 ## 📁 Project Structure
 
-```
+```text
 project-yt/
-├── src/
-│   ├── .env              # Environment variables
-│   ├── index.js          # Application entry point
-│   ├── app.js            # Express app configuration
-│   ├── constants.js      # Application constants
-│   ├── controllers/      # Route controllers
-│   │   ├── user.controller.js    # User auth & management logic
-│   │   └── healthcheck.controller.js  # Health check endpoint
-│   ├── db/              # Database configuration
-│   ├── middlewares/     # Custom middlewares
-│   │   ├── auth.middleware.js    # JWT authentication middleware
-│   │   ├── multer.middleware.js  # File upload middleware
-│   │   └── error.middleware.js   # Global error handler
-│   ├── models/          # MongoDB models
-│   │   ├── user.models.js        # User schema with auth methods
-│   │   ├── video.models.js       # Video schema
-│   │   └── ...other models
-│   ├── routes/          # API routes
-│   │   ├── user.route.js         # User authentication routes
-│   │   └── healthcheck.route.js  # Health check routes
-│   └── utils/           # Utility functions
-│       ├── apiError.js           # Custom error handling
-│       ├── apiResponse.js        # Standardized responses
-│       ├── asyncHandler.js       # Async error wrapper
-│       └── cloudinary.js         # File upload utility
-├── public/              # Static files
-└── package.json         # Dependencies and scripts
+├── README.md
+├── CHANGELOG.md                 # Versioned history
+├── DEVELOPER_GUIDE.md           # In-depth internal documentation
+├── TROUBLESHOOTING.md           # Common issues & fixes
+├── package.json                 # Root scripts (combined dev, purge)
+├── scripts/
+│   └── purge-videos.js          # Destructive purge (videos + Cloudinary + likes)
+├── src/                         # Backend (Express API)
+│   ├── app.js                   # Express configuration
+│   ├── index.js                 # Entry (env load + DB connect)
+│   ├── constants.js             # DB_NAME, shared constants
+│   ├── controllers/             # Business logic per resource
+│   ├── db/                      # Mongo connection logic
+│   ├── middlewares/             # auth, error handler, multer, etc.
+│   ├── models/                  # Mongoose Schemas (User, Video, Like, ...)
+│   ├── routes/                  # Express routers
+│   ├── utils/                   # Helpers (Cloudinary, ApiError, ApiResponse)
+│   ├── .env.sample              # Template env vars
+│   └── .env                     # Local sensitive env vars (ignored)
+├── frontend-react/              # Next.js 14 (App Router) frontend
+│   ├── app/                     # Pages & layouts
+│   │   ├── page.jsx             # Home feed
+│   │   ├── watch/[id]/page.jsx  # Video watch (client wrapper + fetch)
+│   │   └── ...other routes
+│   ├── components/              # UI + logic components (VideoPlayer, VideoCard, etc.)
+│   ├── context/                 # AuthProvider
+│   ├── lib/                     # API client wrappers (videos, users, likes)
+│   ├── public/images/           # Static fallback assets
+│   ├── next.config.js           # Image remotePatterns (Cloudinary)
+│   ├── tailwind.config.js       # Design tokens
+│   └── package.json             # Frontend dependencies
+└── public/                      # Backend static serve path (if any)
 ```
 
-## 🚧 Current Development Status
+See **[DEVELOPER_GUIDE.md](./DEVELOPER_GUIDE.md)** for deeper architectural anatomy.
 
-### ✅ Completed Features
-- **Project Setup**: Environment configuration, database connection
-- **Error Handling**: Custom ApiError class and asyncHandler utility
-- **User Authentication**: Complete registration, login, logout, and token refresh system
-- **JWT Middleware**: Authentication middleware for protected routes
-- **File Upload System**: Multer + Cloudinary integration for avatar/cover images
-- **User Validation**: Input validation for registration with comprehensive checks
-- **Duplicate Prevention**: Email and username uniqueness validation
-- **Database Models**: User, Video, Comment, Like models with relationships
-- **Environment Management**: Robust dotenv configuration with fallbacks
-- **Cookie Security**: HttpOnly cookies with environment-based secure flags
-- **Token Management**: Access and refresh token generation with JWT
+## ✅ Feature Overview
 
-### 🔄 In Progress
-- **Video Upload System**: Planning video model and upload endpoints
-- **User Profile Management**: Profile update and avatar change functionality
+### Core Implemented
+- Robust JWT auth (login, register, cookie tokens, optional refresh)
+- Video upload (Multer → Cloudinary) with automatic publish
+- Watch page with fallback + view increment + like count
+- Like toggle system (unique per user/video) + dynamic counts in listings
+- Watch history (unique append)
+- Cloudinary asset management helpers (upload/delete)
+- Unified API response & error schema
+- Developer maintenance purge (script + endpoint guarded by env flag)
+- CORS with origin allowlist & cookie credentials
 
-### 📋 Next Steps
-- Implement video upload and streaming functionality
-- Add comment and like systems for videos
-- Build playlist management features
-- Add search and recommendation systems
+### Tooling & DX
+- Combined `npm run dev` (backend + frontend via concurrently)
+- Added `purge:videos` script (safe‑guarded) for clean resets
+- Detailed internal developer guide & troubleshooting docs
 
-### 🛠️ Recent Fixes & Updates
+### In Progress / Planned
+- Playlists & subscriptions enrichment UI
+- Comments threading + moderation
+- Search & basic recommendations
+- Role-based authorization (admin actions)
+- Metrics / logging & rate limiting
 
-**September 2, 2025:**
-- **Authentication System**: Complete JWT-based authentication implementation
-- **Middleware Creation**: Built verifyJWT middleware for protected routes
-- **Route Protection**: Secured logout endpoint with authentication middleware
-- **Token Management**: Multiple token source support (cookies, body, headers)
-- **Cookie Security**: HttpOnly cookies with environment-based configuration
+> Full historical detail: see **[CHANGELOG.md](./CHANGELOG.md)**
 
-**September 1, 2025:**
-- **User Authentication**: Implemented registration, login, logout, refresh token endpoints
-- **File Upload Integration**: Connected Cloudinary with user avatar/cover uploads
-- **JWT Implementation**: Access and refresh token generation with secure storage
-- **Error Enhancement**: Improved error handling across authentication flow
+## 🛠️ Available Scripts
 
-**August 28, 2025:**
-- **Environment Loading**: Fixed dotenv configuration and variable loading issues
-- **MongoDB Connection**: Resolved duplicate database name in connection string
-- **Cloudinary Upload**: Fixed file path normalization for cross-platform compatibility
-- **Multer Configuration**: Fixed field name mapping for file uploads
-- **Error Middleware**: Corrected syntax and added proper JSON responses
+- `npm start` – Start backend only (production mode)
+- `npm run dev` – Start backend (nodemon) + frontend (Next.js) concurrently
+- `npm run dev:backend` – Backend only (watch mode)
+- `npm run dev:frontend` – Frontend only
+- `npm run purge:videos` – Destructive purge (requires `ALLOW_DANGEROUS_ACTIONS=true`)
+- `npm test` – (Reserved for future test suite)
 
-## �🛠️ Available Scripts
-
-- `npm start` - Start the production server
-- `npm run dev` - Start the development server with nodemon
-- `npm test` - Run tests (to be implemented)
-
-## 🔧 Development Notes
+## 🔧 Development Notes (Sample Excerpt)
 
 ### User Controller Validation
 The user registration includes robust validation:
@@ -186,4 +193,16 @@ const existedUser = await User.findOne({
 
 ## 📄 License
 
-This project is licensed under the ISC License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the ISC License - see [LICENSE](./LICENSE).
+
+---
+### 🔄 Changelog Snapshot
+See the full **[CHANGELOG](./CHANGELOG.md)**. Recent highlights:
+- Added video like counts & watch page resilience
+- Introduced purge script & dangerous action guard
+- Improved image loading (Next.js remotePatterns) & removed deprecated Tailwind plugin
+- Added Developer Guide & expanded documentation index
+
+---
+### 🧪 Feedback / Issues
+Open an issue or PR if you spot a bug, have performance concerns, or want to propose a feature. Contributions welcome!
